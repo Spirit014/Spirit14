@@ -6,8 +6,6 @@ const hudScore = document.getElementById("hudScore");
 const hudBest = document.getElementById("hudBest");
 const pauseBtn = document.getElementById("pauseBtn");
 const touchZones = document.getElementById("touchZones");
-const zoneLeft = touchZones ? touchZones.querySelector(".zone-left") : null;
-const zoneRight = touchZones ? touchZones.querySelector(".zone-right") : null;
 
 const menuOverlay = document.getElementById("menuOverlay");
 const menuBest = document.getElementById("menuBest");
@@ -29,6 +27,10 @@ let score = 0;
 let gameStarted = false;
 let gamePaused = false;
 let gameOver = false;
+
+// Текущее значение наклона с гироскопа (gamma в градусах)
+let currentTilt = 0;
+let gyroBound = false;
 
 // Игрок
 const player = {
@@ -71,7 +73,8 @@ function showOverlay(overlay) {
 
 function setPlayingUI(active) {
   if (hud) hud.classList.toggle("hidden", !active);
-  if (touchZones) touchZones.classList.toggle("hidden", !active);
+  // Сенсорные зоны управления отключены — управление только гироскопом
+  if (touchZones) touchZones.classList.add("hidden");
 }
 
 function createPlatforms() {
@@ -116,9 +119,39 @@ function resetPlayer() {
   player.y = canvas.height - 150;
   player.vx = 0;
   player.vy = -player.jumpForce;
+  currentTilt = 0;
+}
+
+// Управление исключительно через гироскоп (deviceorientation)
+function handleDeviceOrientation(event) {
+  if (event.gamma !== null && event.gamma !== undefined) {
+    const clampedGamma = Math.max(-45, Math.min(45, event.gamma));
+    currentTilt = clampedGamma / 45;
+  }
+}
+
+function enableGyroscope() {
+  if (gyroBound) return;
+  if (
+    typeof DeviceOrientationEvent !== "undefined" &&
+    typeof DeviceOrientationEvent.requestPermission === "function"
+  ) {
+    DeviceOrientationEvent.requestPermission()
+      .then(state => {
+        if (state === "granted") {
+          window.addEventListener("deviceorientation", handleDeviceOrientation, true);
+          gyroBound = true;
+        }
+      })
+      .catch(() => {});
+  } else {
+    window.addEventListener("deviceorientation", handleDeviceOrientation, true);
+    gyroBound = true;
+  }
 }
 
 function startGame() {
+  enableGyroscope();
   score = 0;
   gameStarted = true;
   gamePaused = false;
@@ -147,6 +180,7 @@ function goToMenu() {
   gamePaused = false;
   gameOver = false;
   player.vx = 0;
+  currentTilt = 0;
   setPlayingUI(false);
   updateBestUI();
   showOverlay(menuOverlay);
@@ -156,6 +190,8 @@ function triggerGameOver() {
   gameOver = true;
   gameStarted = false;
   gamePaused = false;
+  player.vx = 0;
+  currentTilt = 0;
   if (score > bestScore) {
     bestScore = score;
     localStorage.setItem(BEST_KEY, String(bestScore));
@@ -175,73 +211,11 @@ if (menuPauseBtn) menuPauseBtn.addEventListener("click", goToMenu);
 if (retryBtn) retryBtn.addEventListener("click", startGame);
 if (menuOverBtn) menuOverBtn.addEventListener("click", goToMenu);
 
-// Управление клавиатурой
-const keys = { left: false, right: false };
-
-function syncVelocityFromKeys() {
-  if (keys.left && !keys.right) player.vx = -player.maxSpeed;
-  else if (keys.right && !keys.left) player.vx = player.maxSpeed;
-  else player.vx = 0;
-}
-
-window.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A" || e.key === "ф" || e.key === "Ф") {
-    keys.left = true;
-    syncVelocityFromKeys();
-  }
-  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D" || e.key === "в" || e.key === "В") {
-    keys.right = true;
-    syncVelocityFromKeys();
-  }
-  if (e.key === "Escape" && gameStarted && !gameOver) {
-    if (gamePaused) resumeGame();
-    else pauseGame();
-  }
-});
-
-window.addEventListener("keyup", (e) => {
-  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A" || e.key === "ф" || e.key === "Ф") {
-    keys.left = false;
-    syncVelocityFromKeys();
-  }
-  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D" || e.key === "в" || e.key === "В") {
-    keys.right = false;
-    syncVelocityFromKeys();
-  }
-});
-
-// Сенсорные зоны слева и справа
-function bindTouchZone(el, direction) {
-  if (!el) return;
-  const press = (e) => {
-    e.preventDefault();
-    keys[direction] = true;
-    syncVelocityFromKeys();
-  };
-  const release = (e) => {
-    e.preventDefault();
-    keys[direction] = false;
-    syncVelocityFromKeys();
-  };
-  el.addEventListener("pointerdown", press);
-  el.addEventListener("pointerup", release);
-  el.addEventListener("pointercancel", release);
-  el.addEventListener("pointerleave", release);
-}
-
-bindTouchZone(zoneLeft, "left");
-bindTouchZone(zoneRight, "right");
-
-// Управление наклоном (гироскоп)
-window.addEventListener("deviceorientation", (event) => {
-  if (!gameStarted || gamePaused || gameOver) return;
-  if (event.gamma !== null && !keys.left && !keys.right) {
-    player.vx = (event.gamma / 45) * player.maxSpeed;
-  }
-});
-
 function update() {
   if (!gameStarted || gamePaused || gameOver) return;
+
+  // Скорость игрока определяется исключительно наклоном устройства (гироскоп)
+  player.vx = currentTilt * player.maxSpeed;
 
   // Движение игрока
   player.x += player.vx;
@@ -283,7 +257,7 @@ function update() {
     }
   });
 
-  // Столкновения при падении
+  // Автоматический прыжок при приземлении на платформу
   if (player.vy > 0) {
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
