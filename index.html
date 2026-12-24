@@ -14,7 +14,7 @@
       <div class="hud-row">
         <span id="hudScore">0</span>
         <span id="hudBest">РЕКОРД: 0</span>
-        <button id="pauseBtn" class="icon-btn" type="button" aria-label="Пауза">II</button>
+        <button id="btnPause" class="icon-btn" type="button" aria-label="Пауза">II</button>
       </div>
     </div>
 
@@ -27,22 +27,22 @@
       <h1>Doodle Jump</h1>
       <p class="subtitle">Бесконечный подъём: тетрадь, небо и космос, бонусы, НЛО, чёрные дыры и стрелки.</p>
       <p id="menuBest" class="best-label">Рекорд: 0</p>
-      <button id="startBtn" class="primary-btn" type="button">Играть</button>
+      <button id="btnPlay" class="primary-btn" type="button">Играть</button>
       <p class="hint">ПК: A/D или ←/→, пробел/клик — выстрел. Телефон: наклон или тап слева/справа (верх — выстрел).</p>
     </div>
 
     <div id="pauseOverlay" class="overlay hidden">
       <h2>Пауза</h2>
-      <button id="resumeBtn" class="primary-btn" type="button">Продолжить</button>
-      <button id="restartPauseBtn" class="secondary-btn" type="button">Заново</button>
-      <button id="menuPauseBtn" class="secondary-btn" type="button">В меню</button>
+      <button id="btnResume" class="primary-btn" type="button">Продолжить</button>
+      <button id="btnRestartPause" class="secondary-btn" type="button">Заново</button>
+      <button id="btnMenuPause" class="secondary-btn" type="button">В меню</button>
     </div>
 
-    <div id="gameOverOverlay" class="overlay hidden">
-      <h2>Конец игры</h2>
-      <p id="gameOverScore" class="best-label">Счёт: 0</p>
-      <button id="retryBtn" class="primary-btn" type="button">Играть снова</button>
-      <button id="menuOverBtn" class="secondary-btn" type="button">В меню</button>
+    <div id="endOverlay" class="overlay hidden">
+      <h2 id="endTitle">Конец игры</h2>
+      <p id="endStats" class="best-label">Счёт: 0</p>
+      <button id="btnRestartEnd" class="primary-btn" type="button">Играть снова</button>
+      <button id="btnMenuEnd" class="secondary-btn" type="button">В меню</button>
     </div>
   </div>
 
