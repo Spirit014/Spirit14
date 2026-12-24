@@ -49,6 +49,14 @@ const platformHeight = 15;
 const minGapY = 65;
 const maxGapY = 125;
 
+// Счётчик для редкого появления красных платформ (примерно раз в 10–15 ярусов)
+let tiersSinceBroken = 0;
+let nextBrokenThreshold = getRandomBrokenInterval();
+
+function getRandomBrokenInterval() {
+  return Math.floor(Math.random() * 6) + 10; // от 10 до 15
+}
+
 function updateBestUI() {
   if (menuBest) menuBest.textContent = "Рекорд: " + bestScore;
   if (hudBest) hudBest.textContent = "РЕКОРД: " + bestScore;
@@ -75,23 +83,27 @@ function setPlayingUI(active) {
   if (touchZones) touchZones.classList.add("hidden");
 }
 
-function pickSafeX(excludeX = null) {
+function pickNonOverlappingX(excludeX) {
   const maxX = Math.max(0, canvas.width - platformWidth);
-  for (let attempt = 0; attempt < 12; attempt++) {
+  const minGap = platformWidth + 24;
+
+  for (let attempt = 0; attempt < 20; attempt++) {
     const candidate = Math.random() * maxX;
-    if (excludeX === null || Math.abs(candidate - excludeX) >= platformWidth + 28) {
+    if (Math.abs(candidate - excludeX) >= minGap) {
       return candidate;
     }
   }
-  if (excludeX === null) return maxX / 2;
-  return excludeX > maxX / 2 ? 0 : maxX;
+
+  return excludeX + minGap <= maxX
+    ? excludeX + minGap
+    : Math.max(0, excludeX - minGap);
 }
 
 function spawnTier(y, prevSafeX = null) {
   const safeType = Math.random() > 0.65 ? "moving" : "normal";
-  let safeX = pickSafeX(prevSafeX);
+  let safeX = Math.random() * Math.max(0, canvas.width - platformWidth);
 
-  // Ограничиваем горизонтальный сдвиг от предыдущей безопасной платформы, чтобы прыжок был реален
+  // Ограничиваем горизонтальный сдвиг, чтобы до безопасной платформы всегда можно было допрыгнуть
   if (prevSafeX !== null) {
     const maxStep = 220;
     const minReach = Math.max(0, prevSafeX - maxStep);
@@ -105,27 +117,40 @@ function spawnTier(y, prevSafeX = null) {
     width: platformWidth,
     height: platformHeight,
     type: safeType,
+    // Движущиеся платформы ходят только влево и вправо
     vx: safeType === "moving" ? (Math.random() > 0.5 ? 1.8 : -1.8) : 0,
     broken: false
   });
 
-  // На том же ярусе всегда добавляем красную ломающуюся платформу в другом месте
-  const brokenX = pickSafeX(safeX);
-  platforms.push({
-    x: brokenX,
-    y: y + (Math.random() * 14 - 7),
-    width: platformWidth,
-    height: platformHeight,
-    type: "broken",
-    vx: 0,
-    broken: false
-  });
+  tiersSinceBroken++;
+
+  // Красная платформа:
+  // 1) появляется редко (раз в 10–15 ярусов)
+  // 2) никогда не спавнится рядом с движущейся платформой
+  // 3) спавнится ровно на той же высоте (y), что и обычная, но сбоку от неё
+  if (safeType === "normal" && tiersSinceBroken >= nextBrokenThreshold) {
+    const brokenX = pickNonOverlappingX(safeX);
+    platforms.push({
+      x: brokenX,
+      y: y, // ровно на том же уровне по высоте
+      width: platformWidth,
+      height: platformHeight,
+      type: "broken",
+      vx: 0,
+      broken: false
+    });
+    tiersSinceBroken = 0;
+    nextBrokenThreshold = getRandomBrokenInterval();
+  }
 
   return safeX;
 }
 
 function createPlatforms() {
   platforms.length = 0;
+  tiersSinceBroken = 0;
+  nextBrokenThreshold = getRandomBrokenInterval();
+
   let lastSafeX = canvas.width / 2 - platformWidth / 2;
 
   platforms.push({
@@ -275,6 +300,7 @@ function update() {
     }
   }
 
+  // Движущиеся платформы перемещаются исключительно влево и вправо
   platforms.forEach(plat => {
     if (plat.type === "moving") {
       plat.x += plat.vx;
