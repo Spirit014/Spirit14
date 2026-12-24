@@ -28,6 +28,7 @@ let gameStarted = false;
 let gamePaused = false;
 let gameOver = false;
 
+// Gyroscope-only control state
 let currentTilt = 0;
 let gyroBound = false;
 
@@ -49,12 +50,17 @@ const platformHeight = 15;
 const minGapY = 65;
 const maxGapY = 125;
 
-// Счётчик для редкого появления красных платформ (примерно раз в 10–15 ярусов)
+// Rare broken platform scheduling (every 10-15 tiers)
+const minBrokenTierGap = 10;
+const maxBrokenTierGap = 15;
 let tiersSinceBroken = 0;
-let nextBrokenThreshold = getRandomBrokenInterval();
+let nextBrokenTierInterval = getRandomBrokenInterval();
 
 function getRandomBrokenInterval() {
-  return Math.floor(Math.random() * 6) + 10; // от 10 до 15
+  return (
+    Math.floor(Math.random() * (maxBrokenTierGap - minBrokenTierGap + 1)) +
+    minBrokenTierGap
+  );
 }
 
 function updateBestUI() {
@@ -80,30 +86,28 @@ function showOverlay(overlay) {
 
 function setPlayingUI(active) {
   if (hud) hud.classList.toggle("hidden", !active);
+  // Touch zones disabled — gyroscope-only controls
   if (touchZones) touchZones.classList.add("hidden");
 }
 
-function pickNonOverlappingX(excludeX) {
+function pickSafeX(excludeX = null) {
   const maxX = Math.max(0, canvas.width - platformWidth);
-  const minGap = platformWidth + 24;
-
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 12; attempt++) {
     const candidate = Math.random() * maxX;
-    if (Math.abs(candidate - excludeX) >= minGap) {
+    if (excludeX === null || Math.abs(candidate - excludeX) >= platformWidth + 28) {
       return candidate;
     }
   }
-
-  return excludeX + minGap <= maxX
-    ? excludeX + minGap
-    : Math.max(0, excludeX - minGap);
+  if (excludeX === null) return maxX / 2;
+  return excludeX > maxX / 2 ? 0 : maxX;
 }
 
 function spawnTier(y, prevSafeX = null) {
+  tiersSinceBroken += 1;
   const safeType = Math.random() > 0.65 ? "moving" : "normal";
-  let safeX = Math.random() * Math.max(0, canvas.width - platformWidth);
+  let safeX = pickSafeX(prevSafeX);
 
-  // Ограничиваем горизонтальный сдвиг, чтобы до безопасной платформы всегда можно было допрыгнуть
+  // Constrain horizontal distance from previous safe platform so jumps stay reachable
   if (prevSafeX !== null) {
     const maxStep = 220;
     const minReach = Math.max(0, prevSafeX - maxStep);
@@ -117,22 +121,17 @@ function spawnTier(y, prevSafeX = null) {
     width: platformWidth,
     height: platformHeight,
     type: safeType,
-    // Движущиеся платформы ходят только влево и вправо
     vx: safeType === "moving" ? (Math.random() > 0.5 ? 1.8 : -1.8) : 0,
     broken: false
   });
 
-  tiersSinceBroken++;
-
-  // Красная платформа:
-  // 1) появляется редко (раз в 10–15 ярусов)
-  // 2) никогда не спавнится рядом с движущейся платформой
-  // 3) спавнится ровно на той же высоте (y), что и обычная, но сбоку от неё
-  if (safeType === "normal" && tiersSinceBroken >= nextBrokenThreshold) {
-    const brokenX = pickNonOverlappingX(safeX);
+  // Rare broken platform: every 10-15 tiers, never next to a moving platform,
+  // and strictly at the exact same height (y) as the normal platform.
+  if (tiersSinceBroken >= nextBrokenTierInterval && safeType === "normal") {
+    const brokenX = pickSafeX(safeX);
     platforms.push({
       x: brokenX,
-      y: y, // ровно на том же уровне по высоте
+      y,
       width: platformWidth,
       height: platformHeight,
       type: "broken",
@@ -140,7 +139,7 @@ function spawnTier(y, prevSafeX = null) {
       broken: false
     });
     tiersSinceBroken = 0;
-    nextBrokenThreshold = getRandomBrokenInterval();
+    nextBrokenTierInterval = getRandomBrokenInterval();
   }
 
   return safeX;
@@ -149,10 +148,9 @@ function spawnTier(y, prevSafeX = null) {
 function createPlatforms() {
   platforms.length = 0;
   tiersSinceBroken = 0;
-  nextBrokenThreshold = getRandomBrokenInterval();
+  nextBrokenTierInterval = getRandomBrokenInterval();
 
   let lastSafeX = canvas.width / 2 - platformWidth / 2;
-
   platforms.push({
     x: lastSafeX,
     y: canvas.height - 100,
@@ -178,6 +176,7 @@ function resetPlayer() {
   currentTilt = 0;
 }
 
+// Gyroscope-only controls via deviceorientation
 function handleDeviceOrientation(event) {
   if (event.gamma !== null && event.gamma !== undefined) {
     const clampedGamma = Math.max(-45, Math.min(45, event.gamma));
@@ -300,7 +299,6 @@ function update() {
     }
   }
 
-  // Движущиеся платформы перемещаются исключительно влево и вправо
   platforms.forEach(plat => {
     if (plat.type === "moving") {
       plat.x += plat.vx;
