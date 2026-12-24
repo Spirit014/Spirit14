@@ -32,8 +32,8 @@ let gameOver = false;
 let currentTilt = 0;
 let gyroBound = false;
 
-// Assets from assets/ directory
-const sprites = {
+// Textures loaded from assets/ (mapped onto existing shapes/forms)
+const textures = {
   bg: new Image(),
   platformNormal: new Image(),
   platformMoving: new Image(),
@@ -41,28 +41,41 @@ const sprites = {
   player: new Image()
 };
 
-function loadSprite(img, primary, fallbacks) {
-  const queue = [primary, ...fallbacks];
+const patterns = {
+  platformNormal: null,
+  platformMoving: null,
+  platformBroken: null,
+  player: null
+};
+
+function loadTexture(img, paths, patternKey) {
   let idx = 0;
   img.onload = () => {
     img._ready = true;
+    if (patternKey && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      try {
+        patterns[patternKey] = ctx.createPattern(img, "repeat");
+      } catch (_) {
+        patterns[patternKey] = null;
+      }
+    }
   };
   img.onerror = () => {
     idx += 1;
-    if (idx < queue.length) {
-      img.src = queue[idx];
+    if (idx < paths.length) {
+      img.src = paths[idx];
     } else {
       img._failed = true;
     }
   };
-  img.src = queue[0];
+  img.src = paths[0];
 }
 
-loadSprite(sprites.bg, "assets/pg.png", ["./assets/pg.png", "assets/background.png"]);
-loadSprite(sprites.platformNormal, "assets/platform_normal.png", ["./assets/platform_normal.png"]);
-loadSprite(sprites.platformMoving, "assets/platform_moving.png", ["./assets/platform_moving.png"]);
-loadSprite(sprites.platformBroken, "assets/platform_broken.png", ["./assets/platform_broken.png"]);
-loadSprite(sprites.player, "assets/player.png", ["./assets/player.png"]);
+loadTexture(textures.bg, ["assets/pg.png", "./assets/pg.png", "assets/background.png"], null);
+loadTexture(textures.platformNormal, ["assets/platform_normal.png", "./assets/platform_normal.png"], "platformNormal");
+loadTexture(textures.platformMoving, ["assets/platform_moving.png", "./assets/platform_moving.png"], "platformMoving");
+loadTexture(textures.platformBroken, ["assets/platform_broken.png", "./assets/platform_broken.png"], "platformBroken");
+loadTexture(textures.player, ["assets/player.png", "./assets/player.png"], "player");
 
 let bgScrollY = 0;
 let lastFacing = 1; // 1 = right, -1 = left
@@ -121,7 +134,6 @@ function showOverlay(overlay) {
 
 function setPlayingUI(active) {
   if (hud) hud.classList.toggle("hidden", !active);
-  // Touch zones disabled — gyroscope-only controls
   if (touchZones) touchZones.classList.add("hidden");
 }
 
@@ -142,7 +154,6 @@ function spawnTier(y, prevSafeX = null) {
   const safeType = Math.random() > 0.65 ? "moving" : "normal";
   let safeX = pickSafeX(prevSafeX);
 
-  // Constrain horizontal distance from previous safe platform so jumps stay reachable
   if (prevSafeX !== null) {
     const maxStep = 220;
     const minReach = Math.max(0, prevSafeX - maxStep);
@@ -160,8 +171,6 @@ function spawnTier(y, prevSafeX = null) {
     broken: false
   });
 
-  // Rare broken platform: every 10-15 tiers, never next to a moving platform,
-  // and strictly at the exact same height (y) as the normal platform.
   if (tiersSinceBroken >= nextBrokenTierInterval && safeType === "normal") {
     const brokenX = pickSafeX(safeX);
     platforms.push({
@@ -212,7 +221,6 @@ function resetPlayer() {
   lastFacing = 1;
 }
 
-// Gyroscope-only controls via deviceorientation
 function handleDeviceOrientation(event) {
   if (event.gamma !== null && event.gamma !== undefined) {
     const clampedGamma = Math.max(-45, Math.min(45, event.gamma));
@@ -374,19 +382,112 @@ function update() {
   }
 }
 
+function roundRectPath(x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
 function drawBackground() {
-  const img = sprites.bg;
+  const img = textures.bg;
   if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
     const tileH = canvas.width * (img.naturalHeight / img.naturalWidth);
     let offsetY = bgScrollY % tileH;
     if (offsetY > 0) offsetY -= tileH;
     for (let y = offsetY; y < canvas.height + tileH; y += tileH) {
-      ctx.drawImage(img, 0, Math.floor(y), canvas.width, Math.ceil(tileH));
+      // Slight 1px overlap eliminates subpixel seam lines on iOS Safari
+      ctx.drawImage(img, 0, Math.floor(y), canvas.width, Math.ceil(tileH) + 1);
     }
   } else {
-    ctx.fillStyle = "#87b5e8";
+    ctx.fillStyle = "#f4f3ea";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
+}
+
+function drawPlatformShape(plat) {
+  let fallback = "#2ecc71";
+  let border = "#1f9d55";
+  let pattern = patterns.platformNormal;
+  let img = textures.platformNormal;
+
+  if (plat.type === "moving") {
+    fallback = "#3498db";
+    border = "#2176b5";
+    pattern = patterns.platformMoving;
+    img = textures.platformMoving;
+  } else if (plat.type === "broken") {
+    fallback = "#e74c3c";
+    border = "#b83227";
+    pattern = patterns.platformBroken;
+    img = textures.platformBroken;
+  }
+
+  ctx.save();
+  roundRectPath(plat.x, plat.y, plat.width, plat.height, 4);
+  ctx.clip();
+
+  if (pattern) {
+    ctx.fillStyle = pattern;
+    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+  } else if (img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, plat.x, plat.y, plat.width, plat.height);
+  } else {
+    ctx.fillStyle = fallback;
+    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+  }
+
+  // Subtle tint so platform types remain readable over clouds
+  ctx.fillStyle = plat.type === "moving"
+    ? "rgba(52, 152, 219, 0.22)"
+    : plat.type === "broken"
+      ? "rgba(231, 76, 60, 0.26)"
+      : "rgba(46, 204, 113, 0.16)";
+  ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(plat.x, plat.y, plat.width, plat.height, 4);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlayerShape() {
+  const img = textures.player;
+  ctx.save();
+  roundRectPath(player.x, player.y, player.width, player.height, 6);
+  ctx.clip();
+
+  if (img.complete && img.naturalWidth > 0) {
+    ctx.save();
+    if (lastFacing === -1) {
+      ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, -player.width / 2, -player.height / 2, player.width, player.height);
+    } else {
+      ctx.drawImage(img, player.x, player.y, player.width, player.height);
+    }
+    ctx.restore();
+  } else {
+    ctx.fillStyle = player.color;
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+  }
+
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(player.x, player.y, player.width, player.height, 6);
+  ctx.strokeStyle = "rgba(255, 204, 0, 0.85)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function draw() {
@@ -395,40 +496,11 @@ function draw() {
 
   platforms.forEach(plat => {
     if (plat.broken) return;
-    let img = sprites.platformNormal;
-    let fallback = "#2ecc71";
-    if (plat.type === "moving") {
-      img = sprites.platformMoving;
-      fallback = "#3498db";
-    } else if (plat.type === "broken") {
-      img = sprites.platformBroken;
-      fallback = "#e74c3c";
-    }
-
-    if (img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, plat.x, plat.y, plat.width, plat.height);
-    } else {
-      ctx.fillStyle = fallback;
-      ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
-    }
+    drawPlatformShape(plat);
   });
 
   if (gameStarted || gamePaused) {
-    const pImg = sprites.player;
-    if (pImg.complete && pImg.naturalWidth > 0) {
-      ctx.save();
-      if (lastFacing === -1) {
-        ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
-        ctx.scale(-1, 1);
-        ctx.drawImage(pImg, -player.width / 2, -player.height / 2, player.width, player.height);
-      } else {
-        ctx.drawImage(pImg, player.x, player.y, player.width, player.height);
-      }
-      ctx.restore();
-    } else {
-      ctx.fillStyle = player.color;
-      ctx.fillRect(player.x, player.y, player.width, player.height);
-    }
+    drawPlayerShape();
   }
 }
 
