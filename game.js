@@ -108,7 +108,7 @@
     x: W / 2,
     y: H - 110,
     vx: 0,
-    vy: -445,
+    vy: -560,
     w: 36,
     h: 42,
     facing: 1,
@@ -143,7 +143,7 @@
   let tiltDir = 0;
 
   const GRAVITY = 980;
-  const JUMP_VY = -450;
+  const JUMP_VY = -560;
   const SPRING_VY = -730;
   const TRAMPOLINE_VY = -880;
   const PLAT_W = 58;
@@ -458,7 +458,8 @@
     if (moveX < -0.05) player.facing = -1;
     else if (moveX > 0.05) player.facing = 1;
 
-    player.vx = moveX * 270;
+    const targetVx = moveX * 240;
+    player.vx += (targetVx - player.vx) * Math.min(1, dt * 8);
     player.x += player.vx * dt;
 
     if (player.x < -14) player.x = W + 14;
