@@ -214,12 +214,17 @@
     player.shootCooldown = 0;
     player.abductedBy = null;
 
-    platforms.push(makePlatform(W / 2 - PLAT_W / 2, H - 42, "normal"));
+    let lastX = W / 2 - PLAT_W / 2;
+    platforms.push(makePlatform(lastX, H - 42, "normal"));
 
     let y = H - 102;
+    const maxDx = 150;
     while (y > -260) {
-      const x = 12 + Math.random() * (W - PLAT_W - 24);
+      const minX = Math.max(12, lastX - maxDx);
+      const maxX = Math.min(W - PLAT_W - 12, lastX + maxDx);
+      const x = minX + Math.random() * (maxX - minX);
       platforms.push(makePlatform(x, y, "normal"));
+      lastX = x;
       y -= 54 + Math.random() * 22;
     }
     highestGeneratedY = y;
@@ -239,7 +244,12 @@
       const gap = 52 + Math.random() * (24 + difficulty * 26);
       highestGeneratedY -= gap;
 
-      const x = 10 + Math.random() * (W - PLAT_W - 20);
+      const prevPlat = platforms[platforms.length - 1];
+      const maxDx = 160;
+      const baseX = prevPlat ? prevPlat.x : W / 2 - PLAT_W / 2;
+      const minX = Math.max(10, baseX - maxDx);
+      const maxX = Math.min(W - PLAT_W - 10, baseX + maxDx);
+      const x = minX + Math.random() * (maxX - minX);
       const r = Math.random();
       let type = "normal";
       if (r < 0.14 + difficulty * 0.14) type = "movingH";
