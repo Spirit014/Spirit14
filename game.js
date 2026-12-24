@@ -2,8 +2,9 @@
 (function () {
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
-  const W = canvas.width;
-  const H = canvas.height;
+  const CAMERA_ZOOM = 1.2;
+  const W = canvas.width / CAMERA_ZOOM;
+  const H = canvas.height / CAMERA_ZOOM;
 
   const hud = document.getElementById("hud");
   const hudScore = document.getElementById("hudScore");
@@ -146,8 +147,8 @@
   const JUMP_VY = -560;
   const SPRING_VY = -730;
   const TRAMPOLINE_VY = -880;
-  const PLAT_W = 58;
-  const PLAT_H = 12;
+  const PLAT_W = 64;
+  const PLAT_H = 14;
 
   function addParticles(x, y, color, count = 8, speed = 130) {
     for (let i = 0; i < count; i++) {
@@ -218,14 +219,14 @@
     platforms.push(makePlatform(lastX, H - 42, "normal"));
 
     let y = H - 102;
-    const maxDx = 150;
+    const maxDx = 115;
     while (y > -260) {
       const minX = Math.max(12, lastX - maxDx);
       const maxX = Math.min(W - PLAT_W - 12, lastX + maxDx);
       const x = minX + Math.random() * (maxX - minX);
       platforms.push(makePlatform(x, y, "normal"));
       lastX = x;
-      y -= 54 + Math.random() * 22;
+      y -= 48 + Math.random() * 18;
     }
     highestGeneratedY = y;
     generateAbove(highestGeneratedY - 700);
@@ -241,11 +242,11 @@
   function generateAbove(targetY) {
     const difficulty = Math.min(1, heightMeters / 6000);
     while (highestGeneratedY > targetY) {
-      const gap = 52 + Math.random() * (24 + difficulty * 26);
+      const gap = 46 + Math.random() * (20 + difficulty * 22);
       highestGeneratedY -= gap;
 
       const prevPlat = platforms[platforms.length - 1];
-      const maxDx = 160;
+      const maxDx = 120;
       const baseX = prevPlat ? prevPlat.x : W / 2 - PLAT_W / 2;
       const minX = Math.max(10, baseX - maxDx);
       const maxX = Math.min(W - PLAT_W - 10, baseX + maxDx);
@@ -951,6 +952,7 @@
 
   function draw() {
     ctx.save();
+    ctx.scale(CAMERA_ZOOM, CAMERA_ZOOM);
     if (shakeTimer > 0) {
       ctx.translate((Math.random() - 0.5) * shakeMag * 2, (Math.random() - 0.5) * shakeMag * 2);
     }
