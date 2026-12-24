@@ -44,8 +44,7 @@ const textures = {
 const patterns = {
   platformNormal: null,
   platformMoving: null,
-  platformBroken: null,
-  player: null
+  platformBroken: null
 };
 
 function loadTexture(img, paths, patternKey) {
@@ -75,28 +74,38 @@ loadTexture(textures.bg, ["assets/pg.png", "./assets/pg.png", "assets/background
 loadTexture(textures.platformNormal, ["assets/platform_normal.png", "./assets/platform_normal.png"], "platformNormal");
 loadTexture(textures.platformMoving, ["assets/platform_moving.png", "./assets/platform_moving.png"], "platformMoving");
 loadTexture(textures.platformBroken, ["assets/platform_broken.png", "./assets/platform_broken.png"], "platformBroken");
-loadTexture(textures.player, ["assets/player.png", "./assets/player.png"], "player");
+loadTexture(textures.player, ["assets/player.png", "./assets/player.png"], null);
 
 let bgScrollY = 0;
 let lastFacing = 1; // 1 = right, -1 = left
 
+// Scale sizes relative to the reference screenshot so platforms/UI feel spacious
+// and the player is ~1.5x larger than on the reference screenshot.
+const REF_WIDTH = 390;
+function getScale() {
+  return Math.max(1, Math.min(1.65, (canvas.width || REF_WIDTH) / REF_WIDTH * 1.18));
+}
+
+const BASE_PLAYER_SIZE = 40;
+const PLAYER_SCALE = 1.5; // ~1.5x larger than on the reference screenshot
+
 const player = {
-  x: canvas.width / 2 - 20,
+  x: canvas.width / 2 - (BASE_PLAYER_SIZE * PLAYER_SCALE) / 2,
   y: canvas.height - 150,
-  width: 40,
-  height: 40,
+  width: BASE_PLAYER_SIZE * PLAYER_SCALE,
+  height: BASE_PLAYER_SIZE * PLAYER_SCALE,
   vx: 0,
   vy: 0,
-  maxSpeed: 8,
-  jumpForce: 13,
+  maxSpeed: 8.5,
+  jumpForce: 13.5,
   color: "#ffcc00"
 };
 
 const platforms = [];
-const platformWidth = 80;
-const platformHeight = 15;
-const minGapY = 65;
-const maxGapY = 125;
+const platformWidth = 104;
+const platformHeight = 24;
+const minGapY = 72;
+const maxGapY = 132;
 
 // Rare broken platform scheduling (every 10-15 tiers)
 const minBrokenTierGap = 10;
@@ -155,7 +164,7 @@ function spawnTier(y, prevSafeX = null) {
   let safeX = pickSafeX(prevSafeX);
 
   if (prevSafeX !== null) {
-    const maxStep = 220;
+    const maxStep = Math.min(220, canvas.width * 0.58);
     const minReach = Math.max(0, prevSafeX - maxStep);
     const maxReach = Math.min(canvas.width - platformWidth, prevSafeX + maxStep);
     safeX = minReach + Math.random() * Math.max(1, maxReach - minReach);
@@ -197,7 +206,7 @@ function createPlatforms() {
   let lastSafeX = canvas.width / 2 - platformWidth / 2;
   platforms.push({
     x: lastSafeX,
-    y: canvas.height - 100,
+    y: canvas.height - 110,
     width: platformWidth,
     height: platformHeight,
     type: "normal",
@@ -205,7 +214,7 @@ function createPlatforms() {
     broken: false
   });
 
-  let currentY = canvas.height - 165;
+  let currentY = canvas.height - 180;
   while (currentY > -canvas.height) {
     lastSafeX = spawnTier(currentY, lastSafeX);
     currentY -= Math.floor(Math.random() * (maxGapY - minGapY + 1)) + minGapY;
@@ -213,8 +222,11 @@ function createPlatforms() {
 }
 
 function resetPlayer() {
+  const s = getScale();
+  player.width = BASE_PLAYER_SIZE * PLAYER_SCALE * Math.min(1.25, Math.max(1, s * 0.92));
+  player.height = player.width;
   player.x = canvas.width / 2 - player.width / 2;
-  player.y = canvas.height - 150;
+  player.y = canvas.height - 165;
   player.vx = 0;
   player.vy = -player.jumpForce;
   currentTilt = 0;
@@ -334,7 +346,7 @@ function update() {
       plat.y += diff;
     });
 
-    while (platforms.length > 0 && platforms[0].y > canvas.height + 40) {
+    while (platforms.length > 0 && platforms[0].y > canvas.height + 50) {
       platforms.shift();
     }
 
@@ -400,7 +412,6 @@ function drawBackground() {
     let offsetY = bgScrollY % tileH;
     if (offsetY > 0) offsetY -= tileH;
     for (let y = offsetY; y < canvas.height + tileH; y += tileH) {
-      // Slight 1px overlap eliminates subpixel seam lines on iOS Safari
       ctx.drawImage(img, 0, Math.floor(y), canvas.width, Math.ceil(tileH) + 1);
     }
   } else {
@@ -410,6 +421,12 @@ function drawBackground() {
 }
 
 function drawPlatformShape(plat) {
+  const s = getScale();
+  const w = plat.width * Math.min(1.22, Math.max(1, s * 0.9));
+  const h = plat.height * Math.min(1.25, Math.max(1, s * 0.92));
+  const x = plat.x - (w - plat.width) / 2;
+  const y = plat.y - (h - plat.height) / 2;
+
   let fallback = "#2ecc71";
   let border = "#1f9d55";
   let pattern = patterns.platformNormal;
@@ -428,33 +445,32 @@ function drawPlatformShape(plat) {
   }
 
   ctx.save();
-  roundRectPath(plat.x, plat.y, plat.width, plat.height, 4);
+  roundRectPath(x, y, w, h, 6);
   ctx.clip();
 
   if (pattern) {
     ctx.fillStyle = pattern;
-    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+    ctx.fillRect(x, y, w, h);
   } else if (img.complete && img.naturalWidth > 0) {
-    ctx.drawImage(img, plat.x, plat.y, plat.width, plat.height);
+    ctx.drawImage(img, x, y, w, h);
   } else {
     ctx.fillStyle = fallback;
-    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+    ctx.fillRect(x, y, w, h);
   }
 
-  // Subtle tint so platform types remain readable over clouds
   ctx.fillStyle = plat.type === "moving"
     ? "rgba(52, 152, 219, 0.22)"
     : plat.type === "broken"
       ? "rgba(231, 76, 60, 0.26)"
       : "rgba(46, 204, 113, 0.16)";
-  ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+  ctx.fillRect(x, y, w, h);
 
   ctx.restore();
 
   ctx.save();
-  roundRectPath(plat.x, plat.y, plat.width, plat.height, 4);
+  roundRectPath(x, y, w, h, 6);
   ctx.strokeStyle = border;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
 }
@@ -462,7 +478,7 @@ function drawPlatformShape(plat) {
 function drawPlayerShape() {
   const img = textures.player;
   ctx.save();
-  roundRectPath(player.x, player.y, player.width, player.height, 6);
+  roundRectPath(player.x, player.y, player.width, player.height, 8);
   ctx.clip();
 
   if (img.complete && img.naturalWidth > 0) {
@@ -483,9 +499,9 @@ function drawPlayerShape() {
   ctx.restore();
 
   ctx.save();
-  roundRectPath(player.x, player.y, player.width, player.height, 6);
+  roundRectPath(player.x, player.y, player.width, player.height, 8);
   ctx.strokeStyle = "rgba(255, 204, 0, 0.85)";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.restore();
 }
