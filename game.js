@@ -28,11 +28,9 @@ let gameStarted = false;
 let gamePaused = false;
 let gameOver = false;
 
-// Текущее значение наклона с гироскопа (gamma в градусах)
 let currentTilt = 0;
 let gyroBound = false;
 
-// Игрок
 const player = {
   x: canvas.width / 2 - 20,
   y: canvas.height - 150,
@@ -45,10 +43,11 @@ const player = {
   color: "#ffcc00"
 };
 
-// Платформы
 const platforms = [];
 const platformWidth = 80;
 const platformHeight = 15;
+const minGapY = 65;
+const maxGapY = 125;
 
 function updateBestUI() {
   if (menuBest) menuBest.textContent = "Рекорд: " + bestScore;
@@ -73,14 +72,64 @@ function showOverlay(overlay) {
 
 function setPlayingUI(active) {
   if (hud) hud.classList.toggle("hidden", !active);
-  // Сенсорные зоны управления отключены — управление только гироскопом
   if (touchZones) touchZones.classList.add("hidden");
+}
+
+function pickSafeX(excludeX = null) {
+  const maxX = Math.max(0, canvas.width - platformWidth);
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const candidate = Math.random() * maxX;
+    if (excludeX === null || Math.abs(candidate - excludeX) >= platformWidth + 28) {
+      return candidate;
+    }
+  }
+  if (excludeX === null) return maxX / 2;
+  return excludeX > maxX / 2 ? 0 : maxX;
+}
+
+function spawnTier(y, prevSafeX = null) {
+  const safeType = Math.random() > 0.65 ? "moving" : "normal";
+  let safeX = pickSafeX(prevSafeX);
+
+  // Ограничиваем горизонтальный сдвиг от предыдущей безопасной платформы, чтобы прыжок был реален
+  if (prevSafeX !== null) {
+    const maxStep = 220;
+    const minReach = Math.max(0, prevSafeX - maxStep);
+    const maxReach = Math.min(canvas.width - platformWidth, prevSafeX + maxStep);
+    safeX = minReach + Math.random() * Math.max(1, maxReach - minReach);
+  }
+
+  platforms.push({
+    x: safeX,
+    y,
+    width: platformWidth,
+    height: platformHeight,
+    type: safeType,
+    vx: safeType === "moving" ? (Math.random() > 0.5 ? 1.8 : -1.8) : 0,
+    broken: false
+  });
+
+  // На том же ярусе всегда добавляем красную ломающуюся платформу в другом месте
+  const brokenX = pickSafeX(safeX);
+  platforms.push({
+    x: brokenX,
+    y: y + (Math.random() * 14 - 7),
+    width: platformWidth,
+    height: platformHeight,
+    type: "broken",
+    vx: 0,
+    broken: false
+  });
+
+  return safeX;
 }
 
 function createPlatforms() {
   platforms.length = 0;
+  let lastSafeX = canvas.width / 2 - platformWidth / 2;
+
   platforms.push({
-    x: canvas.width / 2 - platformWidth / 2,
+    x: lastSafeX,
     y: canvas.height - 100,
     width: platformWidth,
     height: platformHeight,
@@ -89,29 +138,11 @@ function createPlatforms() {
     broken: false
   });
 
-  let currentY = canvas.height - 160;
+  let currentY = canvas.height - 165;
   while (currentY > -canvas.height) {
-    spawnPlatform(currentY);
-    currentY -= Math.floor(Math.random() * 75) + 65;
+    lastSafeX = spawnTier(currentY, lastSafeX);
+    currentY -= Math.floor(Math.random() * (maxGapY - minGapY + 1)) + minGapY;
   }
-}
-
-function spawnPlatform(y) {
-  let type = "normal";
-  const rand = Math.random();
-  if (rand > 0.78) type = "broken";
-  else if (rand > 0.55) type = "moving";
-
-  const x = Math.random() * (canvas.width - platformWidth);
-  platforms.push({
-    x,
-    y,
-    width: platformWidth,
-    height: platformHeight,
-    type,
-    vx: type === "moving" ? (Math.random() > 0.5 ? 2 : -2) : 0,
-    broken: false
-  });
 }
 
 function resetPlayer() {
@@ -122,7 +153,6 @@ function resetPlayer() {
   currentTilt = 0;
 }
 
-// Управление исключительно через гироскоп (deviceorientation)
 function handleDeviceOrientation(event) {
   if (event.gamma !== null && event.gamma !== undefined) {
     const clampedGamma = Math.max(-45, Math.min(45, event.gamma));
@@ -202,7 +232,6 @@ function triggerGameOver() {
   showOverlay(gameOverOverlay);
 }
 
-// Обработчики кнопок интерфейса из index.html
 if (startBtn) startBtn.addEventListener("click", startGame);
 if (pauseBtn) pauseBtn.addEventListener("click", pauseGame);
 if (resumeBtn) resumeBtn.addEventListener("click", resumeGame);
@@ -214,19 +243,14 @@ if (menuOverBtn) menuOverBtn.addEventListener("click", goToMenu);
 function update() {
   if (!gameStarted || gamePaused || gameOver) return;
 
-  // Скорость игрока определяется исключительно наклоном устройства (гироскоп)
   player.vx = currentTilt * player.maxSpeed;
-
-  // Движение игрока
   player.x += player.vx;
-  player.vy += 0.4; // Гравитация
+  player.vy += 0.4;
   player.y += player.vy;
 
-  // Проход сквозь стены
   if (player.x + player.width < 0) player.x = canvas.width;
   if (player.x > canvas.width) player.x = -player.width;
 
-  // Движение камеры следом за игроком
   if (player.y < canvas.height / 2 && player.vy < 0) {
     const diff = canvas.height / 2 - player.y;
     player.y = canvas.height / 2;
@@ -237,17 +261,20 @@ function update() {
       plat.y += diff;
     });
 
-    while (platforms.length > 0 && platforms[0].y > canvas.height) {
+    while (platforms.length > 0 && platforms[0].y > canvas.height + 40) {
       platforms.shift();
     }
 
-    while (platforms.length > 0 && platforms[platforms.length - 1].y > -canvas.height) {
-      const lastY = platforms[platforms.length - 1].y;
-      spawnPlatform(lastY - (Math.floor(Math.random() * 75) + 65));
+    let highestY = platforms.reduce((minY, p) => Math.min(minY, p.y), canvas.height);
+    let lastSafe = platforms.find(p => p.type !== "broken" && p.y === highestY);
+    let prevSafeX = lastSafe ? lastSafe.x : canvas.width / 2 - platformWidth / 2;
+
+    while (highestY > -canvas.height) {
+      highestY -= Math.floor(Math.random() * (maxGapY - minGapY + 1)) + minGapY;
+      prevSafeX = spawnTier(highestY, prevSafeX);
     }
   }
 
-  // Логика движущихся платформ
   platforms.forEach(plat => {
     if (plat.type === "moving") {
       plat.x += plat.vx;
@@ -257,7 +284,6 @@ function update() {
     }
   });
 
-  // Автоматический прыжок при приземлении на платформу
   if (player.vy > 0) {
     for (let i = 0; i < platforms.length; i++) {
       const plat = platforms[i];
@@ -278,7 +304,6 @@ function update() {
     }
   }
 
-  // Падение вниз — конец игры
   if (player.y > canvas.height) {
     triggerGameOver();
   }
@@ -287,7 +312,6 @@ function update() {
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Отрисовка платформ
   platforms.forEach(plat => {
     if (plat.broken) return;
     if (plat.type === "normal") ctx.fillStyle = "#2ecc71";
@@ -296,7 +320,6 @@ function draw() {
     ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
   });
 
-  // Отрисовка игрока
   if (gameStarted || gamePaused) {
     ctx.fillStyle = player.color;
     ctx.fillRect(player.x, player.y, player.width, player.height);
@@ -309,7 +332,6 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-// Начальное состояние
 updateBestUI();
 createPlatforms();
 resetPlayer();
