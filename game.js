@@ -32,6 +32,41 @@ let gameOver = false;
 let currentTilt = 0;
 let gyroBound = false;
 
+// Assets from assets/ directory
+const sprites = {
+  bg: new Image(),
+  platformNormal: new Image(),
+  platformMoving: new Image(),
+  platformBroken: new Image(),
+  player: new Image()
+};
+
+function loadSprite(img, primary, fallbacks) {
+  const queue = [primary, ...fallbacks];
+  let idx = 0;
+  img.onload = () => {
+    img._ready = true;
+  };
+  img.onerror = () => {
+    idx += 1;
+    if (idx < queue.length) {
+      img.src = queue[idx];
+    } else {
+      img._failed = true;
+    }
+  };
+  img.src = queue[0];
+}
+
+loadSprite(sprites.bg, "assets/pg.png", ["./assets/pg.png", "assets/background.png"]);
+loadSprite(sprites.platformNormal, "assets/platform_normal.png", ["./assets/platform_normal.png"]);
+loadSprite(sprites.platformMoving, "assets/platform_moving.png", ["./assets/platform_moving.png"]);
+loadSprite(sprites.platformBroken, "assets/platform_broken.png", ["./assets/platform_broken.png"]);
+loadSprite(sprites.player, "assets/player.png", ["./assets/player.png"]);
+
+let bgScrollY = 0;
+let lastFacing = 1; // 1 = right, -1 = left
+
 const player = {
   x: canvas.width / 2 - 20,
   y: canvas.height - 150,
@@ -174,6 +209,7 @@ function resetPlayer() {
   player.vx = 0;
   player.vy = -player.jumpForce;
   currentTilt = 0;
+  lastFacing = 1;
 }
 
 // Gyroscope-only controls via deviceorientation
@@ -207,6 +243,7 @@ function enableGyroscope() {
 function startGame() {
   enableGyroscope();
   score = 0;
+  bgScrollY = 0;
   gameStarted = true;
   gamePaused = false;
   gameOver = false;
@@ -268,6 +305,9 @@ function update() {
   if (!gameStarted || gamePaused || gameOver) return;
 
   player.vx = currentTilt * player.maxSpeed;
+  if (player.vx > 0.35) lastFacing = 1;
+  else if (player.vx < -0.35) lastFacing = -1;
+
   player.x += player.vx;
   player.vy += 0.4;
   player.y += player.vy;
@@ -278,6 +318,7 @@ function update() {
   if (player.y < canvas.height / 2 && player.vy < 0) {
     const diff = canvas.height / 2 - player.y;
     player.y = canvas.height / 2;
+    bgScrollY += diff * 0.35;
     score += Math.floor(diff);
     updateScoreUI();
 
@@ -333,20 +374,61 @@ function update() {
   }
 }
 
+function drawBackground() {
+  const img = sprites.bg;
+  if (img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const tileH = canvas.width * (img.naturalHeight / img.naturalWidth);
+    let offsetY = bgScrollY % tileH;
+    if (offsetY > 0) offsetY -= tileH;
+    for (let y = offsetY; y < canvas.height + tileH; y += tileH) {
+      ctx.drawImage(img, 0, Math.floor(y), canvas.width, Math.ceil(tileH));
+    }
+  } else {
+    ctx.fillStyle = "#87b5e8";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBackground();
 
   platforms.forEach(plat => {
     if (plat.broken) return;
-    if (plat.type === "normal") ctx.fillStyle = "#2ecc71";
-    else if (plat.type === "moving") ctx.fillStyle = "#3498db";
-    else if (plat.type === "broken") ctx.fillStyle = "#e74c3c";
-    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+    let img = sprites.platformNormal;
+    let fallback = "#2ecc71";
+    if (plat.type === "moving") {
+      img = sprites.platformMoving;
+      fallback = "#3498db";
+    } else if (plat.type === "broken") {
+      img = sprites.platformBroken;
+      fallback = "#e74c3c";
+    }
+
+    if (img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, plat.x, plat.y, plat.width, plat.height);
+    } else {
+      ctx.fillStyle = fallback;
+      ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+    }
   });
 
   if (gameStarted || gamePaused) {
-    ctx.fillStyle = player.color;
-    ctx.fillRect(player.x, player.y, player.width, player.height);
+    const pImg = sprites.player;
+    if (pImg.complete && pImg.naturalWidth > 0) {
+      ctx.save();
+      if (lastFacing === -1) {
+        ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
+        ctx.scale(-1, 1);
+        ctx.drawImage(pImg, -player.width / 2, -player.height / 2, player.width, player.height);
+      } else {
+        ctx.drawImage(pImg, player.x, player.y, player.width, player.height);
+      }
+      ctx.restore();
+    } else {
+      ctx.fillStyle = player.color;
+      ctx.fillRect(player.x, player.y, player.width, player.height);
+    }
   }
 }
 
