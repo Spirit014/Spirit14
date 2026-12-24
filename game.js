@@ -11,6 +11,9 @@
   let scaleX = 1;
   let scaleY = 1;
 
+  // Версия кэша для принудительного обновления картинок на GitHub Pages
+  const ASSET_VER = "?v=" + Date.now().toString().slice(-6);
+
   function syncCanvasSize() {
     const rect = canvas.getBoundingClientRect();
     const cssW = Math.max(1, Math.round(rect.width || window.innerWidth));
@@ -32,19 +35,64 @@
   syncCanvasSize();
   window.addEventListener("resize", syncCanvasSize);
 
-  function loadImg(src) {
+  function loadImg(candidates) {
     const img = new Image();
-    img.src = src;
+    img.crossOrigin = "anonymous";
+    let idx = 0;
+    img._loaded = false;
+    img._failed = false;
+
+    const tryNext = () => {
+      if (idx >= candidates.length) {
+        img._failed = true;
+        return;
+      }
+      const url = candidates[idx++];
+      img.src = url + (url.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 60000);
+    };
+
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        img._loaded = true;
+      } else {
+        tryNext();
+      }
+    };
+    img.onerror = tryNext;
+    tryNext();
     return img;
   }
 
-  // Точные имена файлов из папки assets/
+  // Пробуем разные возможные пути (вдруг репозитории/папки отличаются на Pages)
   const assets = {
-    background: loadImg("assets/pg.png"),
-    platformNormal: loadImg("assets/platform_normal.png"),
-    platformMoving: loadImg("assets/platform_moving.png"),
-    platformBroken: loadImg("assets/platform_broken.png"),
-    player: loadImg("assets/player.png")
+    background: loadImg([
+      "assets/pg.png",
+      "./assets/pg.png",
+      "/assets/pg.png",
+      "Spirit14/assets/pg.png",
+      "assets/background.png"
+    ]),
+    platformNormal: loadImg([
+      "assets/platform_normal.png",
+      "./assets/platform_normal.png",
+      "assets/platform.png"
+    ]),
+    platformMoving: loadImg([
+      "assets/platform_moving.png",
+      "./assets/platform_moving.png"
+    ]),
+    platformBroken: loadImg([
+      "assets/platform_broken.png",
+      "./assets/platform_broken.png"
+    ]),
+    player: loadImg([
+      "assets/player.png",
+      "./assets/player.png"
+    ]),
+    playerSheet: loadImg([
+      "assets/player_sheet.png",
+      "./assets/player_sheet.png"
+    ])
   };
 
   let score = 0;
@@ -237,7 +285,6 @@
     if (player.x > LOGICAL_WIDTH) player.x = -player.width;
     if (player.x + player.width < 0) player.x = LOGICAL_WIDTH;
 
-    // Движение движущихся платформ и падение сломанных
     for (const p of platforms) {
       if (p.type === "moving") {
         p.x += p.vx;
@@ -336,20 +383,54 @@
   }
 
   function drawPlayer() {
-    const img = assets.player;
-    if (img.complete && img.naturalWidth > 0) {
+    const img =
+      assets.player.complete && assets.player.naturalWidth > 0
+        ? assets.player
+        : assets.playerSheet.complete && assets.playerSheet.naturalWidth > 0
+          ? assets.playerSheet
+          : null;
+
+    if (img) {
       ctx.save();
+      // Если используется спрайт-лист player_sheet.png, берём первый кадр по ширине
+      const isSheet = img === assets.playerSheet && img.naturalWidth > img.naturalHeight * 1.3;
+      const sx = 0;
+      const sy = 0;
+      const sw = isSheet ? Math.floor(img.naturalWidth / 2) : img.naturalWidth;
+      const sh = img.naturalHeight;
+
       if (player.facing === "left") {
         ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
         ctx.scale(-1, 1);
-        ctx.drawImage(img, -player.width / 2, -player.height / 2, player.width, player.height);
+        ctx.drawImage(img, sx, sy, sw, sh, -player.width / 2, -player.height / 2, player.width, player.height);
       } else {
-        ctx.drawImage(img, player.x, player.y, player.width, player.height);
+        ctx.drawImage(img, sx, sy, sw, sh, player.x, player.y, player.width, player.height);
       }
       ctx.restore();
     } else {
       ctx.fillStyle = "#ff6b35";
       ctx.fillRect(player.x, player.y, player.width, player.height);
+    }
+  }
+
+  function drawAssetDebugBadge() {
+    const missing = [];
+    if (!(assets.platformNormal.complete && assets.platformNormal.naturalWidth > 0)) missing.push("normal");
+    if (!(assets.platformMoving.complete && assets.platformMoving.naturalWidth > 0)) missing.push("moving");
+    if (!(assets.platformBroken.complete && assets.platformBroken.naturalWidth > 0)) missing.push("broken");
+    if (
+      !(assets.player.complete && assets.player.naturalWidth > 0) &&
+      !(assets.playerSheet.complete && assets.playerSheet.naturalWidth > 0)
+    ) {
+      missing.push("player");
+    }
+
+    if (missing.length > 0) {
+      ctx.fillStyle = "rgba(17, 24, 39, 0.72)";
+      ctx.fillRect(12, logicalHeight - 36, LOGICAL_WIDTH - 24, 24);
+      ctx.fillStyle = "#fde047";
+      ctx.font = "bold 12px monospace";
+      ctx.fillText("404 assets: " + missing.join(", "), 20, logicalHeight - 20);
     }
   }
 
@@ -376,6 +457,8 @@
       ctx.fillText("Счет: " + score, 16, 36);
       ctx.fillText("Рекорд: " + highScore, 16, 62);
     }
+
+    drawAssetDebugBadge();
 
     if (phase === PHASE.GAMEOVER) {
       ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
