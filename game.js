@@ -396,16 +396,13 @@ function drawBackground() {
 
 function drawPlatformShape(plat) {
   let fallback = "#2ecc71";
-  let border = "#1f9d55";
   let img = textures.platformNormal;
 
   if (plat.type === "moving") {
     fallback = "#3498db";
-    border = "#2176b5";
     img = textures.platformMoving;
   } else if (plat.type === "broken") {
     fallback = "#e74c3c";
-    border = "#b83227";
     img = textures.platformBroken;
   }
 
@@ -429,21 +426,6 @@ function drawPlatformShape(plat) {
     ctx.fillRect(drawX, drawY, drawW, drawH);
   }
 
-  ctx.fillStyle =
-    plat.type === "moving"
-      ? "rgba(52, 152, 219, 0.2)"
-      : plat.type === "broken"
-        ? "rgba(231, 76, 60, 0.24)"
-        : "rgba(46, 204, 113, 0.14)";
-  ctx.fillRect(drawX, drawY, drawW, drawH);
-
-  ctx.restore();
-
-  ctx.save();
-  roundRectPath(drawX, drawY, drawW, drawH, 5);
-  ctx.strokeStyle = border;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
   ctx.restore();
 }
 
