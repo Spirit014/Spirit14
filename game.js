@@ -88,7 +88,7 @@ const maxGapY = 125;
 
 // Spring / trampoline on normal platforms (~4 platforms jump boost)
 const springChance = 0.18;
-const springJumpForce = 18.5;
+const springJumpForce = 24.5;
 
 // Rare broken platform scheduling (every 10-15 tiers)
 const minBrokenTierGap = 10;
