@@ -38,7 +38,8 @@ const textures = {
   platformNormal: new Image(),
   platformMoving: new Image(),
   platformBroken: new Image(),
-  player: new Image()
+  player: new Image(),
+  spring: new Image()
 };
 
 function loadTexture(img, paths) {
@@ -62,6 +63,7 @@ loadTexture(textures.platformNormal, ["assets/platform_normal.png", "./assets/pl
 loadTexture(textures.platformMoving, ["assets/platform_moving.png", "./assets/platform_moving.png"]);
 loadTexture(textures.platformBroken, ["assets/platform_broken.png", "./assets/platform_broken.png"]);
 loadTexture(textures.player, ["assets/player.png", "./assets/player.png"]);
+loadTexture(textures.spring, ["assets/spring.png", "./assets/spring.png"]);
 
 let bgScrollY = 0;
 let lastFacing = 1; // 1 = right, -1 = left
@@ -83,6 +85,10 @@ const platformWidth = 80;
 const platformHeight = 15;
 const minGapY = 65;
 const maxGapY = 125;
+
+// Spring / trampoline on normal platforms (~4 platforms jump boost)
+const springChance = 0.18;
+const springJumpForce = 18.5;
 
 // Rare broken platform scheduling (every 10-15 tiers)
 const minBrokenTierGap = 10;
@@ -147,6 +153,11 @@ function spawnTier(y, prevSafeX = null) {
     safeX = minReach + Math.random() * Math.max(1, maxReach - minReach);
   }
 
+  const hasSpring = safeType === "normal" && Math.random() < springChance;
+  const springOffsetX = hasSpring
+    ? Math.floor(14 + Math.random() * (platformWidth - 42))
+    : 0;
+
   platforms.push({
     x: safeX,
     y,
@@ -154,7 +165,15 @@ function spawnTier(y, prevSafeX = null) {
     height: platformHeight,
     type: safeType,
     vx: safeType === "moving" ? (Math.random() > 0.5 ? 1.8 : -1.8) : 0,
-    broken: false
+    broken: false,
+    spring: hasSpring
+      ? {
+          offsetX: springOffsetX,
+          width: 18,
+          height: 12,
+          triggered: false
+        }
+      : null
   });
 
   if (tiersSinceBroken >= nextBrokenTierInterval && safeType === "normal") {
@@ -188,7 +207,8 @@ function createPlatforms() {
     height: platformHeight,
     type: "normal",
     vx: 0,
-    broken: false
+    broken: false,
+    spring: null
   });
 
   let currentY = canvas.height - 165;
@@ -355,6 +375,21 @@ function update() {
       ) {
         if (plat.type === "broken") {
           plat.broken = true;
+        } else if (plat.spring) {
+          const sx = plat.x + plat.spring.offsetX;
+          const sw = plat.spring.width;
+          const sh = plat.spring.height;
+          const sy = plat.y - sh;
+          const hitSpring =
+            player.x + player.width > sx - 4 &&
+            player.x < sx + sw + 4 &&
+            player.y + player.height >= sy;
+          if (hitSpring) {
+            plat.spring.triggered = true;
+            player.vy = -springJumpForce;
+          } else {
+            player.vy = -player.jumpForce;
+          }
         } else {
           player.vy = -player.jumpForce;
         }
@@ -427,6 +462,34 @@ function drawPlatformShape(plat) {
   }
 
   ctx.restore();
+
+  if (plat.spring) {
+    const sx = plat.x + plat.spring.offsetX;
+    const sw = plat.spring.width;
+    const sh = plat.spring.triggered ? plat.spring.height + 6 : plat.spring.height;
+    const sy = plat.y - sh + 2;
+
+    ctx.save();
+    if (textures.spring && textures.spring.complete && textures.spring.naturalWidth > 0) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(textures.spring, sx, sy, sw, sh);
+    } else {
+      const coils = 3;
+      const stepY = sh / coils;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#e67e22";
+      for (let c = 0; c < coils; c++) {
+        const y0 = sy + c * stepY;
+        ctx.beginPath();
+        ctx.moveTo(sx + 2, y0 + stepY * 0.7);
+        ctx.lineTo(sx + sw - 2, y0 + stepY * 0.2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#f1c40f";
+      ctx.fillRect(sx, sy, sw, 4);
+    }
+    ctx.restore();
+  }
 }
 
 function drawPlayerShape() {
